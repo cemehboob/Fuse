@@ -1,0 +1,133 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fuse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fuse_db}
+      POSTGRES_USER: ${POSTGRES_USER:-fuse_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fuse_change_me_pg}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - fuse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fuse_admin} -d ${POSTGRES_DB:-fuse_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fuse-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: fuse-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fuse_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-fuse_change_me_mq}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - fuse_rmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - fuse-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fuse-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-fuse_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-fuse_admin}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-fuse_change_me_pg}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-fuse_mq}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fuse_change_me_mq}
+      FUSE_JWT_SECRET: ${FUSE_JWT_SECRET:-replace-with-32-byte-base64-secret-key-for-production!}
+      FUSE_ENCRYPTION_KEY: ${FUSE_ENCRYPTION_KEY:-FuseMasterAES256KeyChangeInProd!!}
+      FUSE_CORS_ALLOWED_ORIGINS: ${FUSE_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
+      FUSE_LOG_DIR: /var/log/fuse
+      FUSE_LOG_LEVEL: ${FUSE_LOG_LEVEL:-INFO}
+      FUSE_LOG_ADAPTER_LEVEL: ${FUSE_LOG_ADAPTER_LEVEL:-DEBUG}
+      FUSE_LOG_ORCHESTRATION_LEVEL: ${FUSE_LOG_ORCHESTRATION_LEVEL:-DEBUG}
+      FUSE_LOG_CAMEL_LEVEL: ${FUSE_LOG_CAMEL_LEVEL:-INFO}
+      FUSE_LOG_PAYLOADS: ${FUSE_LOG_PAYLOADS:-true}
+      FUSE_LOG_MAX_PAYLOAD_CHARS: ${FUSE_LOG_MAX_PAYLOAD_CHARS:-8192}
+    volumes:
+      - fuse_logs:/var/log/fuse
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - fuse-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fuse-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      - fuse-net
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: fuse-prometheus
+    restart: unless-stopped
+    profiles: ["monitoring"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - fuse_promdata:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - fuse-net
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: fuse-grafana
+    restart: unless-stopped
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - fuse_grafanadata:/var/lib/grafana
+    networks:
+      - fuse-net
+
+volumes:
+  fuse_pgdata:
+  fuse_rmqdata:
+  fuse_logs:
+  fuse_promdata:
+  fuse_grafanadata:
+
+networks:
+  fuse-net:
+    driver: bridge

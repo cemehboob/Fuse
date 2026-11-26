@@ -1,0 +1,73 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: enterprise-integration-fuse
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/fuse_db}
+    username: ${SPRING_DATASOURCE_USERNAME:fuse_admin}
+    password: ${SPRING_DATASOURCE_PASSWORD:fuse_change_me_pg}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 10000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:fuse_mq}
+    password: ${SPRING_RABBITMQ_PASSWORD:fuse_change_me_mq}
+
+camel:
+  springboot:
+    name: FuseIntegrationEngine
+    main-run-controller: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+
+fuse:
+  security:
+    jwt-secret: ${FUSE_JWT_SECRET:FusePlatformSuperSecretJWTKeyChangeThisInProductionImmediately2026!}
+    jwt-expiration-ms: 28800000
+    encryption-key: ${FUSE_ENCRYPTION_KEY:FuseMasterAES256KeyChangeInProd!!}
+    cors-allowed-origins: ${FUSE_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    root: ${FUSE_LOG_LEVEL:INFO}
+    com.fuse.platform: ${FUSE_LOG_LEVEL:INFO}
+    com.fuse.platform.adapter: ${FUSE_LOG_ADAPTER_LEVEL:DEBUG}
+    com.fuse.platform.runtime: ${FUSE_LOG_ORCHESTRATION_LEVEL:DEBUG}
+    org.apache.camel: ${FUSE_LOG_CAMEL_LEVEL:INFO}
+
+fuse:
+  config:
+    source: ${FUSE_CONFIG_SOURCE:database}
+    file-dir: ${FUSE_CONFIG_DIR:./config}
+  logging:
+    persist-level: ${FUSE_LOG_LEVEL:INFO}
+    include-payloads: ${FUSE_LOG_PAYLOADS:true}
+    max-payload-chars: ${FUSE_LOG_MAX_PAYLOAD_CHARS:8192}

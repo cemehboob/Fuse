@@ -1,0 +1,72 @@
+# Zero-Database Self-Hosted Deployment (File-Based Configuration Mode)
+# Usage: docker compose -f docker-compose.file-mode.yml up -d --build
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: fuse-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fuse_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-fuse_change_me_mq}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - fuse_rmqdata:/var/lib/rabbitmq
+    networks:
+      - fuse-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fuse-backend-filemode
+    restart: unless-stopped
+    depends_on:
+      - rabbitmq
+    environment:
+      SPRING_PROFILES_ACTIVE: file
+      FUSE_CONFIG_SOURCE: file
+      FUSE_CONFIG_DIR: /var/lib/fuse/config
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-fuse_mq}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fuse_change_me_mq}
+      FUSE_JWT_SECRET: ${FUSE_JWT_SECRET:-replace-with-32-byte-base64-secret-key-for-production!}
+      FUSE_ENCRYPTION_KEY: ${FUSE_ENCRYPTION_KEY:-FuseMasterAES256KeyChangeInProd!!}
+      FUSE_CORS_ALLOWED_ORIGINS: ${FUSE_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8080}
+      FUSE_LOG_DIR: /var/log/fuse
+      FUSE_LOG_LEVEL: ${FUSE_LOG_LEVEL:-INFO}
+      FUSE_LOG_ADAPTER_LEVEL: ${FUSE_LOG_ADAPTER_LEVEL:-DEBUG}
+      FUSE_LOG_ORCHESTRATION_LEVEL: ${FUSE_LOG_ORCHESTRATION_LEVEL:-DEBUG}
+      FUSE_LOG_PAYLOADS: ${FUSE_LOG_PAYLOADS:-true}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - fuse_config:/var/lib/fuse/config
+      - fuse_logs:/var/log/fuse
+    networks:
+      - fuse-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fuse-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      - fuse-net
+
+volumes:
+  fuse_rmqdata:
+  fuse_config:
+  fuse_logs:
+
+networks:
+  fuse-net:
+    driver: bridge
